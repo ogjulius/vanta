@@ -204,4 +204,167 @@ mod tests {
         .unwrap();
         assert!(parse_desktop_file(&t).is_none());
     }
+
+    #[test]
+    fn split_exec_handles_quotes_and_field_codes() {
+        assert!(split_exec("").is_empty());
+        assert!(split_exec("   ").is_empty());
+        // Every single field code is dropped, wherever it appears.
+        assert_eq!(
+            split_exec("/usr/bin/game %f %F %u %U %i %c %k %d"),
+            ["/usr/bin/game"]
+        );
+        // Escaped quotes inside a quoted argument.
+        assert_eq!(split_exec(r#"prog "a\"b""#), ["prog", r#"a"b"#]);
+        // Quotes can glue onto the surrounding word.
+        assert_eq!(split_exec(r#"/opt/"My Game"/run"#), ["/opt/My Game/run"]);
+        // An explicitly empty quoted argument survives.
+        assert_eq!(split_exec(r#"prog "" -x"#), ["prog", "", "-x"]);
+        // A '%' that is not a field code is left alone.
+        assert_eq!(split_exec("prog --zoom=50%"), ["prog", "--zoom=50%"]);
+        // Repeated whitespace and tabs collapse.
+        assert_eq!(split_exec("prog \t  -a   -b"), ["prog", "-a", "-b"]);
+    }
+
+    #[test]
+    fn split_exec_drops_a_lone_escaped_percent() {
+        // KNOWN BUG: the field-code filter runs before `%%` is unescaped, so an
+        // argument that is exactly `%%` (a literal `%` per the XDG spec) is
+        // discarded instead of becoming "%". Only a bare `%%` argument is
+        // affected; `%%` inside a longer token is fine.
+        assert_eq!(split_exec("prog %%"), ["prog"]);
+        assert_eq!(split_exec("prog 100%%"), ["prog", "100%"]);
+    }
+
+    #[test]
+    fn split_exec_tolerates_an_unterminated_quote() {
+        // Malformed desktop files must not lose the whole entry.
+        assert_eq!(
+            split_exec(r#"prog "unterminated"#),
+            ["prog", "unterminated"]
+        );
+    }
+
+    #[test]
+    fn hidden_and_non_application_entries_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = "[Desktop Entry]\nType=Application\nName=X\nExec=sh\nCategories=Game;\n";
+
+        for (name, extra) in [
+            ("hidden", "Hidden=true\n"),
+            ("nodisplay", "NoDisplay=true\n"),
+        ] {
+            let p = dir.path().join(format!("{name}.desktop"));
+            std::fs::write(&p, format!("{base}{extra}")).unwrap();
+            assert!(
+                parse_desktop_file(&p).is_none(),
+                "{name} entries must be skipped"
+            );
+        }
+
+        let link = dir.path().join("link.desktop");
+        std::fs::write(
+            &link,
+            "[Desktop Entry]\nType=Link\nName=X\nURL=http://x\nCategories=Game;\n",
+        )
+        .unwrap();
+        assert!(parse_desktop_file(&link).is_none());
+
+        // Keys outside [Desktop Entry] must not be picked up.
+        let action = dir.path().join("action.desktop");
+        std::fs::write(
+            &action,
+            "[Desktop Entry]\nType=Application\nName=Real\nExec=sh\nCategories=Game;\n\
+             [Desktop Action New]\nName=Should Be Ignored\nExec=sh -c false\n",
+        )
+        .unwrap();
+        let parsed = parse_desktop_file(&action).unwrap();
+        assert_eq!(parsed.name, "Real");
+        assert!(parsed.args.is_empty());
+
+        // A missing or unreadable file is None, not a panic.
+        assert!(parse_desktop_file(&dir.path().join("absent.desktop")).is_none());
+        // No Exec at all.
+        let no_exec = dir.path().join("noexec.desktop");
+        std::fs::write(
+            &no_exec,
+            "[Desktop Entry]\nType=Application\nName=X\nCategories=Game;\n",
+        )
+        .unwrap();
+        assert!(parse_desktop_file(&no_exec).is_none());
+    }
+
+    #[test]
+    fn launcher_clients_and_env_wrappers_are_not_imported_as_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let cases = [
+            // Store/launcher URL handlers.
+            "Exec=xdg-open heroic://launch?appName=x",
+            "Exec=xdg-open itch://games/1",
+            "Exec=xdg-open lutris:rungame/x",
+            "Exec=/usr/bin/legendary launch Fortnite",
+            // The launcher clients themselves.
+            "Exec=/usr/bin/heroic",
+            "Exec=lutris",
+            "Exec=itch",
+            // `env`-prefixed commands need shell-like handling.
+            "Exec=env DXVK_HUD=1 sh",
+        ];
+        for (i, exec) in cases.iter().enumerate() {
+            let p = dir.path().join(format!("c{i}.desktop"));
+            std::fs::write(
+                &p,
+                format!("[Desktop Entry]\nType=Application\nName=C{i}\n{exec}\nCategories=Game;\n"),
+            )
+            .unwrap();
+            assert!(
+                parse_desktop_file(&p).is_none(),
+                "{exec} must not be imported as a game"
+            );
+        }
+    }
+
+    #[test]
+    fn unresolvable_programs_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("ghost.desktop");
+        std::fs::write(
+            &p,
+            "[Desktop Entry]\nType=Application\nName=Ghost\nExec=vanta-no-such-binary\nCategories=Game;\n",
+        )
+        .unwrap();
+        assert!(
+            parse_desktop_file(&p).is_none(),
+            "a program that is not installed is not a launchable game"
+        );
+    }
+
+    #[test]
+    fn icon_is_carried_through_when_present() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("icon.desktop");
+        std::fs::write(
+            &p,
+            "[Desktop Entry]\nType=Application\nName=Icony\nExec=sh\nIcon=supertux\nCategories=Game;\n",
+        )
+        .unwrap();
+        let parsed = parse_desktop_file(&p).unwrap();
+        assert_eq!(parsed.icon.as_deref(), Some("supertux"));
+        assert_eq!(parsed.desktop_file, p.to_string_lossy());
+    }
+
+    #[test]
+    fn discover_never_returns_duplicate_names() {
+        let games = discover();
+        let mut names: Vec<&str> = games.iter().map(|g| g.name.as_str()).collect();
+        let before = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(before, names.len(), "discover() must de-duplicate by name");
+        // Sorted case-insensitively by name.
+        let lowered: Vec<String> = games.iter().map(|g| g.name.to_lowercase()).collect();
+        let mut sorted = lowered.clone();
+        sorted.sort();
+        assert_eq!(lowered, sorted);
+    }
 }

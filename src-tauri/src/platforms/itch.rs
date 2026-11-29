@@ -214,4 +214,116 @@ mod tests {
             .unwrap();
         assert!(ItchAdapter::with_db(db).discover().is_err());
     }
+
+    #[test]
+    fn missing_database_is_reported_cleanly() {
+        let a = ItchAdapter::with_db(PathBuf::from("/nonexistent/butler.db"));
+        let d = a.detect();
+        assert!(!d.detected && !d.connected);
+        assert!(d.help.is_some(), "the user is told how to fix it");
+        assert!(a.discover().is_err());
+    }
+
+    #[test]
+    fn candidate_selection_prefers_native_linux_builds() {
+        let verdict = |flavors: &[&str]| {
+            serde_json::json!({
+                "candidates": flavors
+                    .iter()
+                    .map(|f| serde_json::json!({ "path": format!("{f}-build"), "flavor": f }))
+                    .collect::<Vec<_>>()
+            })
+        };
+        // Preference order: linux < script < jar < windows < html < unknown.
+        assert_eq!(
+            pick_candidate(&verdict(&["html", "windows", "jar", "script", "linux"])),
+            Some("linux-build".into())
+        );
+        assert_eq!(
+            pick_candidate(&verdict(&["html", "windows", "jar", "script"])),
+            Some("script-build".into())
+        );
+        assert_eq!(
+            pick_candidate(&verdict(&["html", "windows", "jar"])),
+            Some("jar-build".into())
+        );
+        assert_eq!(
+            pick_candidate(&verdict(&["html", "windows"])),
+            Some("windows-build".into()),
+            "a Windows build beats an HTML one: Wine works, a browser game does not"
+        );
+        assert_eq!(
+            pick_candidate(&verdict(&["html"])),
+            Some("html-build".into())
+        );
+    }
+
+    #[test]
+    fn candidate_selection_handles_unusable_verdicts() {
+        assert_eq!(pick_candidate(&serde_json::json!({})), None);
+        assert_eq!(pick_candidate(&serde_json::json!(null)), None);
+        assert_eq!(
+            pick_candidate(&serde_json::json!({ "candidates": [] })),
+            None,
+            "an empty candidate list is not a launch target"
+        );
+        assert_eq!(
+            pick_candidate(&serde_json::json!({ "candidates": "oops" })),
+            None
+        );
+        assert_eq!(
+            pick_candidate(&serde_json::json!({ "candidates": [{ "flavor": "linux" }] })),
+            None,
+            "a candidate without a path is unusable"
+        );
+        // An unknown flavor is the last resort but still better than nothing.
+        assert_eq!(
+            pick_candidate(&serde_json::json!({
+                "candidates": [{ "path": "mystery", "flavor": "love" }]
+            })),
+            Some("mystery".into())
+        );
+        assert_eq!(
+            pick_candidate(&serde_json::json!({ "candidates": [{ "path": "no-flavor" }] })),
+            Some("no-flavor".into())
+        );
+    }
+
+    #[test]
+    fn launch_plan_needs_a_resolved_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = ItchAdapter::with_db(dir.path().join("butler.db"));
+        let mut g = Game {
+            id: "itch:7".into(),
+            platform: "itch".into(),
+            external_id: "7".into(),
+            name: "Cool Game".into(),
+            installed: true,
+            install_dir: Some(dir.path().to_string_lossy().into_owned()),
+            executable: None,
+            cover: None,
+            hero: None,
+            logo: None,
+            platform_playtime_min: 0,
+            tracked_seconds: 0,
+            session_count: 0,
+            last_played: None,
+            favorite: false,
+            description: None,
+            tags: vec![],
+            source: "auto".into(),
+            size_bytes: None,
+            added_at: 0,
+            platform_data: serde_json::Value::Null,
+        };
+        let err = a.launch_plan(&g, &[]).unwrap_err();
+        assert!(err.contains("No launchable executable"), "{err}");
+
+        let exe = dir.path().join("game.x86_64");
+        std::fs::write(&exe, "ELF").unwrap();
+        g.executable = Some(exe.to_string_lossy().into_owned());
+        let plan = a.launch_plan(&g, &[]).unwrap();
+        assert_eq!(plan.program, exe);
+        assert_eq!(plan.tracking, Tracking::Child);
+    }
 }

@@ -173,3 +173,167 @@ pub fn direct_plan(exe: &Path, cwd: Option<&Path>, args: &[String]) -> Result<La
         supports_profile_env: true,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn executable_file(dir: &Path, name: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join(name);
+        std::fs::write(&p, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    #[test]
+    fn base_directories_are_absolute() {
+        assert!(home().is_absolute());
+        assert!(config_dir().is_absolute());
+    }
+
+    #[test]
+    fn which_resolves_through_path_without_a_shell() {
+        // `sh` is guaranteed by POSIX.
+        let sh = which("sh").expect("sh must be on PATH");
+        assert!(sh.is_absolute());
+        assert!(is_executable(&sh));
+
+        assert_eq!(which("vanta-definitely-not-a-real-binary"), None);
+        // A name containing a separator is used as a path, never searched.
+        assert_eq!(
+            which("./sh"),
+            None,
+            "a relative path is not searched in PATH"
+        );
+        assert_eq!(which("/nonexistent/bin/sh"), None);
+        assert_eq!(which("/bin/sh").as_deref(), Some(Path::new("/bin/sh")));
+    }
+
+    #[test]
+    fn is_executable_requires_a_file_with_an_exec_bit() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = executable_file(dir.path(), "run.sh");
+        assert!(is_executable(&exe));
+
+        let plain = dir.path().join("data.txt");
+        std::fs::write(&plain, "hello").unwrap();
+        assert!(!is_executable(&plain), "a readable file is not runnable");
+
+        assert!(
+            !is_executable(dir.path()),
+            "a directory is never an executable, even though it has +x"
+        );
+        assert!(!is_executable(&dir.path().join("missing")));
+    }
+
+    #[test]
+    fn read_json_reports_why_it_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("absent.json");
+        let err = read_json(&missing).unwrap_err();
+        assert!(err.contains("cannot read"), "{err}");
+        assert!(err.contains("absent.json"), "{err}");
+
+        let broken = dir.path().join("broken.json");
+        std::fs::write(&broken, "{ not json ").unwrap();
+        let err = read_json(&broken).unwrap_err();
+        assert!(err.contains("invalid JSON in"), "{err}");
+
+        let good = dir.path().join("good.json");
+        std::fs::write(&good, r#"{"a":1}"#).unwrap();
+        assert_eq!(read_json(&good).unwrap()["a"], 1);
+    }
+
+    #[test]
+    fn str_field_picks_the_first_present_key() {
+        let v = serde_json::json!({
+            "appName": "1207664643",
+            "title": "The Witcher",
+            "number": 7,
+            "nothing": null,
+        });
+        assert_eq!(str_field(&v, &["app_name", "appName"]), Some("1207664643"));
+        assert_eq!(str_field(&v, &["title"]), Some("The Witcher"));
+        assert_eq!(str_field(&v, &[]), None);
+        assert_eq!(str_field(&v, &["missing"]), None);
+        assert_eq!(
+            str_field(&v, &["number"]),
+            None,
+            "a non-string value is not stringified"
+        );
+        assert_eq!(str_field(&v, &["nothing"]), None);
+        assert_eq!(str_field(&v, &["missing", "title"]), Some("The Witcher"));
+    }
+
+    #[test]
+    fn str_field_stops_at_an_empty_value_instead_of_trying_the_next_key() {
+        // KNOWN LIMITATION: the `is_empty` filter is applied *after* the key
+        // search, so an empty first key shadows a populated later key. Heroic's
+        // library cache really does contain empty `art_square` strings, which is
+        // why some GOG covers go missing. Pinned so the fix is visible.
+        let v = serde_json::json!({ "art_square": "", "art_cover": "https://img/c.jpg" });
+        assert_eq!(str_field(&v, &["art_square", "art_cover"]), None);
+        // Reversing the key order (or fixing the filter) finds the value.
+        assert_eq!(
+            str_field(&v, &["art_cover", "art_square"]),
+            Some("https://img/c.jpg")
+        );
+    }
+
+    #[test]
+    fn direct_plan_requires_an_existing_absolute_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = executable_file(dir.path(), "game");
+
+        let plan = direct_plan(&exe, None, &["-w".into(), "1920".into()]).unwrap();
+        assert_eq!(plan.program, exe);
+        assert_eq!(plan.args, ["-w", "1920"]);
+        assert_eq!(plan.env, Vec::<(String, String)>::new());
+        assert_eq!(
+            plan.cwd.as_deref(),
+            Some(dir.path()),
+            "the executable's directory is the default working directory"
+        );
+        assert_eq!(plan.tracking, Tracking::Child);
+        assert!(plan.supports_profile_env);
+
+        // An explicit working directory wins.
+        let other = dir.path().join("elsewhere");
+        let plan = direct_plan(&exe, Some(&other), &[]).unwrap();
+        assert_eq!(plan.cwd.as_deref(), Some(other.as_path()));
+
+        let err = direct_plan(Path::new("relative/game"), None, &[]).unwrap_err();
+        assert!(err.contains("must be absolute"), "{err}");
+        let err = direct_plan(&dir.path().join("gone"), None, &[]).unwrap_err();
+        assert!(err.contains("executable not found"), "{err}");
+        // A directory is not a launchable file.
+        assert!(direct_plan(dir.path(), None, &[]).is_err());
+    }
+
+    #[test]
+    fn adapters_cover_every_known_platform_exactly_once() {
+        let ids: Vec<&str> = all_adapters().iter().map(|a| a.id()).collect();
+        assert_eq!(ids, crate::models::PLATFORMS);
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), ids.len(), "adapter ids must be unique");
+
+        for id in crate::models::PLATFORMS {
+            let a = adapter_for(id).unwrap();
+            assert_eq!(a.id(), *id);
+            assert!(!a.name().is_empty());
+        }
+        assert!(adapter_for("origin").is_none());
+        assert!(adapter_for("").is_none());
+    }
+
+    #[test]
+    fn heroic_roots_are_existing_directories() {
+        // Depends on the machine, so only the invariant is asserted.
+        for r in heroic_roots() {
+            assert!(r.is_dir(), "{} should exist", r.display());
+        }
+    }
+}

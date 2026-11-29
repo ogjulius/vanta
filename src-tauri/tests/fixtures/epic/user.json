@@ -1,0 +1,8 @@
+{
+  "access_token": "eg1~THIS_TOKEN_MUST_NEVER_LEAVE_THIS_FILE",
+  "expires_at": "2099-01-01T00:00:00.000Z",
+  "refresh_token": "eg1~ALSO_SECRET_REFRESH",
+  "account_id": "0123456789abcdef0123456789abcdef",
+  "displayName": "FixturePlayer",
+  "token_type": "bearer"
+}

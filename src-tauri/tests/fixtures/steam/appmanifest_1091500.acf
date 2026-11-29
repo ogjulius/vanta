@@ -1,0 +1,21 @@
+// Cyberpunk 2077: mid-update. StateFlags 1026 = Update Required | Update Running.
+"AppState"
+{
+	"appid"		"1091500"
+	"Universe"		"1"
+	"name"		"Cyberpunk 2077"
+	"StateFlags"		"1026"
+	"installdir"		"Cyberpunk 2077"
+	"LastUpdated"		"1763100000"
+	"LastPlayed"		"0"
+	"SizeOnDisk"		"0"
+	"buildid"		"17000000"
+	"BytesToDownload"		"72000000000"
+	"BytesDownloaded"		"18000000000"
+	"BytesToStage"		"72000000000"
+	"BytesStaged"		"18000000000"
+	"UserConfig"
+	{
+		"language"		"english"
+	}
+}

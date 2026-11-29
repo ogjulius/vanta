@@ -198,4 +198,218 @@ mod tests {
         assert!(parse("\"a\"").is_err());
         assert!(parse("}").is_err());
     }
+
+    fn map_of(src: &str) -> BTreeMap<String, Vdf> {
+        parse(src).unwrap().as_map().unwrap().clone()
+    }
+
+    #[test]
+    fn empty_and_whitespace_only_input_is_an_empty_document() {
+        // Steam writes zero-length files while a client is shutting down; that
+        // is not a parse failure, it is an empty document.
+        assert!(map_of("").is_empty());
+        assert!(map_of("   \t\r\n  ").is_empty());
+        assert!(map_of("// nothing but a comment").is_empty());
+        assert!(
+            map_of("// a comment with no trailing newline").is_empty(),
+            "a comment may run to end of file"
+        );
+    }
+
+    #[test]
+    fn empty_block_is_a_map_not_a_string() {
+        let v = parse("\"apps\" { }").unwrap();
+        let apps = v.get("apps").unwrap();
+        assert!(apps.as_map().unwrap().is_empty());
+        assert_eq!(apps.as_str(), None, "an empty block is never a string");
+    }
+
+    #[test]
+    fn deep_nesting_is_followed() {
+        let v =
+            parse("\"a\" { \"b\" { \"c\" { \"d\" { \"e\" { \"leaf\" \"found\" } } } } }").unwrap();
+        assert_eq!(
+            v.path(&["a", "b", "c", "d", "e", "leaf"])
+                .and_then(Vdf::as_str),
+            Some("found")
+        );
+        assert_eq!(v.path(&["a", "b", "c", "nope"]), None);
+        assert_eq!(
+            v.path(&["a", "b", "c", "d", "e", "leaf", "deeper"]),
+            None,
+            "descending into a string yields nothing instead of panicking"
+        );
+    }
+
+    #[test]
+    fn path_with_no_keys_returns_the_document() {
+        let v = parse("\"a\" \"1\"").unwrap();
+        assert_eq!(v.path(&[]), Some(&v));
+    }
+
+    #[test]
+    fn accessors_are_type_safe() {
+        let v = parse("\"s\" \"x\" \"m\" { \"k\" \"v\" }").unwrap();
+        let s = v.get("s").unwrap();
+        let m = v.get("m").unwrap();
+        assert_eq!(s.as_str(), Some("x"));
+        assert_eq!(s.as_map(), None);
+        assert_eq!(s.get("anything"), None);
+        assert_eq!(s.str_at("anything"), None);
+        assert_eq!(m.as_str(), None);
+        assert_eq!(m.str_at("k"), Some("v"));
+        assert_eq!(
+            m.str_at("m"),
+            None,
+            "str_at on a nested block is None, not a stringified map"
+        );
+    }
+
+    #[test]
+    fn exact_key_match_wins_over_case_insensitive_fallback() {
+        let v = parse("\"Name\" \"cased\" \"name\" \"exact\"").unwrap();
+        assert_eq!(v.str_at("name"), Some("exact"));
+        assert_eq!(v.str_at("Name"), Some("cased"));
+        // Only when there is no exact match does casing get ignored.
+        assert_eq!(v.str_at("NAME"), Some("cased"), "BTreeMap order picks Name");
+    }
+
+    #[test]
+    fn duplicate_keys_keep_the_last_value() {
+        // Valve's own files occasionally repeat a key; the parser is a map, so
+        // the final occurrence wins. Pinned because silently dropping the first
+        // value is a behaviour callers depend on.
+        assert_eq!(map_of("\"k\" \"first\" \"k\" \"second\"").len(), 1);
+        assert_eq!(
+            parse("\"k\" \"first\" \"k\" \"second\"")
+                .unwrap()
+                .str_at("k"),
+            Some("second")
+        );
+        // A block replacing a string (and vice versa) also just overwrites.
+        assert!(parse("\"k\" \"s\" \"k\" { \"a\" \"b\" }")
+            .unwrap()
+            .get("k")
+            .unwrap()
+            .as_map()
+            .is_some());
+    }
+
+    #[test]
+    fn unquoted_tokens_are_accepted() {
+        // The format permits bare tokens; Steam uses them in a few config files.
+        let v = parse("key value").unwrap();
+        assert_eq!(v.str_at("key"), Some("value"));
+        let v = parse("appid 730\nname CS2").unwrap();
+        assert_eq!(v.str_at("appid"), Some("730"));
+        assert_eq!(v.str_at("name"), Some("CS2"));
+        // A brace terminates a bare token without whitespace.
+        let v = parse("outer{inner value}").unwrap();
+        assert_eq!(
+            v.path(&["outer", "inner"]).and_then(Vdf::as_str),
+            Some("value")
+        );
+        // A slash inside a bare token is fine.
+        assert_eq!(parse("k a/b/c").unwrap().str_at("k"), Some("a/b/c"));
+    }
+
+    #[test]
+    fn bare_token_starting_with_a_slash_is_rejected() {
+        // KNOWN LIMITATION: the lexer treats a leading '/' as the start of a
+        // comment, so legacy unquoted absolute paths cannot be parsed. Steam
+        // always quotes paths, so this has no practical effect today, but it is
+        // pinned so a future lexer change is a deliberate one.
+        let err = parse("\"1\" /mnt/games/SteamLibrary").unwrap_err();
+        assert!(err.contains("unexpected '/'"), "{err}");
+        // Quoted paths, which is what Steam actually writes, work fine.
+        assert_eq!(
+            parse("\"1\" \"/mnt/games/SteamLibrary\"")
+                .unwrap()
+                .str_at("1"),
+            Some("/mnt/games/SteamLibrary")
+        );
+    }
+
+    #[test]
+    fn escape_sequences() {
+        let v =
+            parse("\"nl\" \"a\\nb\" \"tab\" \"a\\tb\" \"bs\" \"a\\\\b\" \"q\" \"a\\\"b\"").unwrap();
+        assert_eq!(v.str_at("nl"), Some("a\nb"));
+        assert_eq!(v.str_at("tab"), Some("a\tb"));
+        assert_eq!(v.str_at("bs"), Some("a\\b"));
+        assert_eq!(v.str_at("q"), Some("a\"b"));
+        // An unrecognised escape keeps both characters rather than guessing.
+        assert_eq!(parse("\"k\" \"a\\qb\"").unwrap().str_at("k"), Some("a\\qb"));
+    }
+
+    #[test]
+    fn braces_and_slashes_inside_quotes_are_literal_text() {
+        let v =
+            parse("\"k\" \"{not a block}\" \"c\" \"http://example.com // not a comment\"").unwrap();
+        assert_eq!(v.str_at("k"), Some("{not a block}"));
+        assert_eq!(
+            v.str_at("c"),
+            Some("http://example.com // not a comment"),
+            "comments are not recognised inside a quoted string"
+        );
+    }
+
+    #[test]
+    fn comments_may_appear_between_any_tokens() {
+        let v = parse(
+            "// leading\n\
+             \"AppState\" // after a key\n\
+             { // after a brace\n\
+             \t\"appid\" \"730\" // after a pair\n\
+             } // trailing\n",
+        )
+        .unwrap();
+        assert_eq!(
+            v.path(&["AppState", "appid"]).and_then(Vdf::as_str),
+            Some("730")
+        );
+    }
+
+    #[test]
+    fn crlf_line_endings_are_handled() {
+        let v = parse("\"AppState\"\r\n{\r\n\t\"appid\"\t\t\"730\"\r\n}\r\n").unwrap();
+        assert_eq!(
+            v.path(&["AppState", "appid"]).and_then(Vdf::as_str),
+            Some("730")
+        );
+    }
+
+    #[test]
+    fn non_ascii_values_survive_unchanged() {
+        let v = parse("\"name\" \"Pokémon — 大乱闘 🎮\"").unwrap();
+        assert_eq!(v.str_at("name"), Some("Pokémon — 大乱闘 🎮"));
+    }
+
+    #[test]
+    fn malformed_input_is_always_an_error_never_a_panic_or_partial_parse() {
+        // Each of these is a shape a half-written or corrupted Valve file takes.
+        let cases: &[(&str, &str)] = &[
+            ("\"unterminated string", "unterminated string"),
+            ("\"k\" \"trailing escape\\", "unterminated escape"),
+            ("{", "unexpected '{'"),
+            ("}", "unexpected '}'"),
+            ("\"k\" { \"orphan\" }", "missing value for key 'orphan'"),
+            ("\"k\" }", "missing value for key 'k'"),
+            ("\"k\" { \"a\" \"b\"", "unexpected end of input"),
+            ("\"k\"", "missing value for key 'k'"),
+            ("/not-a-comment", "unexpected '/'"),
+        ];
+        for (src, expected) in cases {
+            let err = parse(src).unwrap_err();
+            assert!(
+                err.contains(expected),
+                "parsing {src:?} gave {err:?}, expected it to mention {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unbalanced_closing_brace_after_a_complete_block_is_rejected() {
+        assert!(parse("\"a\" { \"b\" \"c\" } }").is_err());
+    }
 }

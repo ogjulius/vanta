@@ -1,0 +1,31 @@
+"libraryfolders"
+{
+	"0"
+	{
+		"path"		"__ROOT__"
+		"label"		""
+		"contentid"		"-4040874264838463647"
+		"totalsize"		"0"
+		"update_clean_bytes_tally"		"184667373155"
+		"time_last_update_verified"		"1763996400"
+		"apps"
+		{
+			"228980"		"176372992"
+			"730"		"35651584000"
+			"1493710"		"436207616"
+		}
+	}
+	"1"
+	{
+		"path"		"__LIB2__"
+		"label"		"Fast NVMe"
+		"contentid"		"7319266453940152337"
+		"totalsize"		"2000398934016"
+		"update_clean_bytes_tally"		"91234567890"
+		"time_last_update_verified"		"1763990000"
+		"apps"
+		{
+			"1091500"		"72000000000"
+		}
+	}
+}

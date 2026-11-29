@@ -1,0 +1,12 @@
+{
+  "app_name": "GhostOfATale",
+  "app_title": "Ghost of a Tale",
+  "metadata": {
+    "title": "Ghost of a Tale",
+    "keyImages": [
+      { "type": "Thumbnail", "url": "https://cdn1.epicgames.com/offer/ghost_thumb.jpg" },
+      { "type": "featuredMedia", "url": "https://cdn1.epicgames.com/offer/ghost_featured.jpg" }
+    ],
+    "categories": [{ "path": "games" }]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "games": [
+    {
+      "app_name": "1207664643",
+      "title": "The Witcher: Enhanced Edition",
+      "runner": "gog",
+      "is_installed": false,
+      "art_square": "https://images.gog.com/witcher_square.jpg",
+      "art_cover": "https://images.gog.com/witcher_cover.jpg",
+      "art_background": "https://images.gog.com/witcher_bg.jpg",
+      "art_logo": "https://images.gog.com/witcher_logo.png",
+      "is_dlc": false
+    },
+    {
+      "app_name": "1495134320",
+      "title": "Disco Elysium",
+      "runner": "gog",
+      "is_installed": false,
+      "art_square": "",
+      "art_cover": "https://images.gog.com/disco_cover.jpg",
+      "art_background": "",
+      "is_dlc": false
+    },
+    {
+      "app_name": "1234567890",
+      "title": "The Witcher 3 - Hearts of Stone",
+      "runner": "gog",
+      "is_dlc": true
+    },
+    {
+      "title": "Entry With No App Name",
+      "runner": "gog"
+    }
+  ]
+}
