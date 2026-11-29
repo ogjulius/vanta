@@ -101,10 +101,27 @@ pub fn read_json(path: &Path) -> Result<serde_json::Value, String> {
     serde_json::from_str(&raw).map_err(|e| format!("invalid JSON in {}: {e}", path.display()))
 }
 
+/// First key that holds a non-empty string.
+///
+/// The emptiness check belongs *inside* the search: Heroic's library cache
+/// writes empty strings for absent artwork, so an empty `art_square` must not
+/// shadow a populated `art_cover` later in the key list.
 pub fn str_field<'a>(v: &'a serde_json::Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter()
-        .find_map(|k| v.get(*k).and_then(|x| x.as_str()))
-        .filter(|s| !s.is_empty())
+        .find_map(|k| v.get(*k).and_then(|x| x.as_str()).filter(|s| !s.is_empty()))
+}
+
+/// A byte count that may arrive as a JSON number or as a string.
+///
+/// Heroic writes `install_size` as a string (`"4823449600"`), Legendary as a
+/// number; reading either with `as_i64()` alone silently drops the string form
+/// and reports no size at all.
+pub fn json_bytes(v: &serde_json::Value) -> Option<i64> {
+    match v {
+        serde_json::Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+        serde_json::Value::String(s) => s.trim().parse::<i64>().ok(),
+        _ => None,
+    }
 }
 
 /// Heroic Games Launcher config roots (native and Flatpak).
@@ -267,18 +284,41 @@ mod tests {
     }
 
     #[test]
-    fn str_field_stops_at_an_empty_value_instead_of_trying_the_next_key() {
-        // KNOWN LIMITATION: the `is_empty` filter is applied *after* the key
-        // search, so an empty first key shadows a populated later key. Heroic's
-        // library cache really does contain empty `art_square` strings, which is
-        // why some GOG covers go missing. Pinned so the fix is visible.
+    fn str_field_skips_an_empty_value_and_tries_the_next_key() {
+        // Heroic's library cache really does contain empty `art_square`
+        // strings; an empty earlier key must not shadow a populated later one,
+        // or those GOG covers go missing.
         let v = serde_json::json!({ "art_square": "", "art_cover": "https://img/c.jpg" });
-        assert_eq!(str_field(&v, &["art_square", "art_cover"]), None);
-        // Reversing the key order (or fixing the filter) finds the value.
+        assert_eq!(
+            str_field(&v, &["art_square", "art_cover"]),
+            Some("https://img/c.jpg")
+        );
+        // Order-independent.
         assert_eq!(
             str_field(&v, &["art_cover", "art_square"]),
             Some("https://img/c.jpg")
         );
+        // Every candidate empty still means nothing usable.
+        let blank = serde_json::json!({ "art_square": "", "art_cover": "" });
+        assert_eq!(str_field(&blank, &["art_square", "art_cover"]), None);
+    }
+
+    #[test]
+    fn json_bytes_accepts_both_the_number_and_string_forms() {
+        use serde_json::json;
+        // Legendary writes a number, Heroic writes a string.
+        assert_eq!(json_bytes(&json!(12_884_901_888i64)), Some(12_884_901_888));
+        assert_eq!(json_bytes(&json!("12884901888")), Some(12_884_901_888));
+        assert_eq!(json_bytes(&json!(" 1024 ")), Some(1024));
+        assert_eq!(json_bytes(&json!(0)), Some(0));
+        // A float size is truncated rather than discarded.
+        assert_eq!(json_bytes(&json!(1536.9)), Some(1536));
+        // Anything that is not a byte count stays absent.
+        assert_eq!(json_bytes(&json!("")), None);
+        assert_eq!(json_bytes(&json!("not a number")), None);
+        assert_eq!(json_bytes(&json!(null)), None);
+        assert_eq!(json_bytes(&json!(true)), None);
+        assert_eq!(json_bytes(&json!([1024])), None);
     }
 
     #[test]
