@@ -429,17 +429,18 @@ fn gog_heroic_fixture_dir_is_parsed() {
             .and_then(|v| v.as_str()),
         Some("windows")
     );
-    // KNOWN LIMITATION: Heroic writes `install_size` as a JSON *string*, and the
-    // adapter only accepts a JSON number, so the size is dropped. Asserted so a
-    // future fix is a deliberate, visible change.
-    assert_eq!(witcher.size_bytes, None);
+    // Heroic writes `install_size` as a JSON string; the adapter now accepts
+    // either form, so the size survives.
+    assert_eq!(witcher.size_bytes, Some(12_884_901_888));
 
-    // KNOWN LIMITATION: `art_square` is present but empty for this entry, and
-    // `platforms::str_field` stops at the first key that exists rather than the
-    // first key with a non-empty value, so `art_cover` is never consulted.
+    // `art_square` is present but empty for this entry, so `str_field` falls
+    // through to `art_cover` rather than giving up.
     let disco = &games[1];
     assert_eq!(disco.name, "Disco Elysium");
-    assert_eq!(disco.artwork.cover_url, None);
+    assert_eq!(
+        disco.artwork.cover_url.as_deref(),
+        Some("https://images.gog.com/disco_cover.jpg")
+    );
 
     let orphan = &games[2];
     assert!(!orphan.installed, "install_path does not exist");

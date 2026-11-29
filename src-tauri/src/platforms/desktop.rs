@@ -62,7 +62,10 @@ pub fn split_exec(exec: &str) -> Vec<String> {
         out.push(cur);
     }
     out.into_iter()
-        .filter(|t| !(t.len() == 2 && t.starts_with('%')))
+        // A lone field code (%f, %U, ...) is dropped. `%%` is NOT a field
+        // code: it is an escaped literal percent, so it must survive the
+        // filter and reach the unescaping step below.
+        .filter(|t| !(t.len() == 2 && t.starts_with('%') && t != "%%"))
         .map(|t| t.replace("%%", "%"))
         .collect()
 }
@@ -227,13 +230,15 @@ mod tests {
     }
 
     #[test]
-    fn split_exec_drops_a_lone_escaped_percent() {
-        // KNOWN BUG: the field-code filter runs before `%%` is unescaped, so an
-        // argument that is exactly `%%` (a literal `%` per the XDG spec) is
-        // discarded instead of becoming "%". Only a bare `%%` argument is
-        // affected; `%%` inside a longer token is fine.
-        assert_eq!(split_exec("prog %%"), ["prog"]);
+    fn split_exec_keeps_a_lone_escaped_percent() {
+        // `%%` is an escaped literal percent per the XDG spec, not a field
+        // code, so it must survive as "%" rather than being filtered out.
+        assert_eq!(split_exec("prog %%"), ["prog", "%"]);
         assert_eq!(split_exec("prog 100%%"), ["prog", "100%"]);
+        // A real field code next to it is still dropped.
+        assert_eq!(split_exec("prog %% %f"), ["prog", "%"]);
+        // `%%f` is a literal percent followed by f, not the %f field code.
+        assert_eq!(split_exec("prog %%f"), ["prog", "%f"]);
     }
 
     #[test]

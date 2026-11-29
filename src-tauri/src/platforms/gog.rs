@@ -109,7 +109,7 @@ pub fn parse_heroic_gog(root: &Path) -> Vec<DiscoveredGame> {
             .map(|p| Path::new(p).is_dir())
             .unwrap_or(false);
         g.install_dir = path;
-        g.size_bytes = e.get("install_size").and_then(|x| x.as_i64());
+        g.size_bytes = e.get("install_size").and_then(json_bytes);
         g.platform_data["gamePlatform"] = serde_json::json!(platform);
     }
     games.into_values().collect()
