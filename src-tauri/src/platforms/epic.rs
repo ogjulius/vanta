@@ -119,7 +119,7 @@ pub fn parse_legendary_dir(cfg: &Path) -> Result<Vec<DiscoveredGame>, String> {
                             .unwrap_or(false),
                         install_dir: install_path,
                         executable: exe,
-                        size_bytes: v.get("install_size").and_then(|x| x.as_i64()),
+                        size_bytes: v.get("install_size").and_then(json_bytes),
                         platform_data: serde_json::json!({
                             "appName": app,
                             "platform": str_field(v, &["platform"]).unwrap_or("Windows"),
