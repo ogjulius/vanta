@@ -1,0 +1,14 @@
+{
+  "app_name": "FortniteSaveTheWorld",
+  "app_title": "Fortnite - Save the World",
+  "metadata": {
+    "title": "Fortnite - Save the World",
+    "mainGameItem": {
+      "id": "4fe75bbc5a674f4f9b356b5c90567da5",
+      "namespace": "fn",
+      "title": "Fortnite"
+    },
+    "keyImages": [],
+    "categories": [{ "path": "games" }]
+  }
+}

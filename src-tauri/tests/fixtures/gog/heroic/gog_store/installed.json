@@ -1,0 +1,21 @@
+{
+  "installed": [
+    {
+      "appName": "1207664643",
+      "install_path": "__GAMEDIR__",
+      "install_size": "12884901888",
+      "is_dlc": false,
+      "version": "1.6.0",
+      "platform": "windows",
+      "buildId": "52022836188698955",
+      "language": "en-US"
+    },
+    {
+      "appName": "9999999999",
+      "install_path": "/nonexistent/uninstalled-but-listed",
+      "install_size": "1024",
+      "is_dlc": false,
+      "platform": "linux"
+    }
+  ]
+}

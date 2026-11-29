@@ -1,0 +1,9 @@
+{
+  "app_name": "UnrealEngine",
+  "app_title": "Unreal Engine",
+  "metadata": {
+    "title": "Unreal Engine",
+    "keyImages": [],
+    "categories": [{ "path": "applications" }, { "path": "engines" }]
+  }
+}

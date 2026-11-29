@@ -1,0 +1,49 @@
+{
+  "app_name": "Fortnite",
+  "app_title": "Fortnite",
+  "app_version": "++Fortnite+Release-33.00-CL-39082670",
+  "asset_infos": {
+    "Windows": {
+      "app_name": "Fortnite",
+      "build_version": "++Fortnite+Release-33.00-CL-39082670",
+      "catalog_item_id": "4fe75bbc5a674f4f9b356b5c90567da5",
+      "namespace": "fn"
+    }
+  },
+  "metadata": {
+    "id": "4fe75bbc5a674f4f9b356b5c90567da5",
+    "title": "Fortnite",
+    "description": "Battle royale.",
+    "developer": "Epic Games",
+    "keyImages": [
+      {
+        "type": "DieselGameBoxTall",
+        "url": "https://cdn1.epicgames.com/offer/fn/fortnite_tall.jpg",
+        "width": 1200,
+        "height": 1600
+      },
+      {
+        "type": "DieselGameBox",
+        "url": "https://cdn1.epicgames.com/offer/fn/fortnite_wide.jpg",
+        "width": 2560,
+        "height": 1440
+      },
+      {
+        "type": "DieselGameBoxLogo",
+        "url": "https://cdn1.epicgames.com/offer/fn/fortnite_logo.png",
+        "width": 640,
+        "height": 360
+      },
+      {
+        "type": "Thumbnail",
+        "url": "https://cdn1.epicgames.com/offer/fn/fortnite_thumb.jpg"
+      }
+    ],
+    "categories": [
+      { "path": "games" },
+      { "path": "applications" },
+      { "path": "games/edition/base" }
+    ],
+    "creationDate": "2017-07-21T00:00:00.000Z"
+  }
+}

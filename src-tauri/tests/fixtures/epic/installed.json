@@ -1,0 +1,37 @@
+{
+  "Fortnite": {
+    "app_name": "Fortnite",
+    "title": "Fortnite",
+    "version": "++Fortnite+Release-33.00-CL-39082670",
+    "base_urls": [],
+    "install_path": "__GAMEDIR__",
+    "executable": "FortniteGame/Binaries/Win64/FortniteClient-Win64-Shipping.exe",
+    "launch_parameters": "",
+    "prereq_info": null,
+    "manifest_path": null,
+    "needs_verification": false,
+    "install_size": 97523175424,
+    "egl_guid": "",
+    "install_tags": [],
+    "platform": "Windows",
+    "is_dlc": false
+  },
+  "FortniteSaveTheWorld": {
+    "app_name": "FortniteSaveTheWorld",
+    "title": "Save the World",
+    "install_path": "/nonexistent/stw",
+    "executable": "stw.exe",
+    "install_size": 1024,
+    "platform": "Windows",
+    "is_dlc": true
+  },
+  "GhostOfATale": {
+    "app_name": "GhostOfATale",
+    "title": "Ghost of a Tale",
+    "install_path": "/nonexistent/ghost",
+    "executable": "GhostOfATale.exe",
+    "install_size": 4294967296,
+    "platform": "Windows",
+    "is_dlc": false
+  }
+}
